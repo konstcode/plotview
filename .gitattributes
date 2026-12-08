@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.plt text eol=lf
+*.hpgl text eol=lf

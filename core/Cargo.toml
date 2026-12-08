@@ -1,0 +1,15 @@
+[package]
+name = "plotview_core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+# staticlib: linked into the Qt app through the C ABI.
+# rlib: lets `cargo test` and examples use the crate as a normal Rust library.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+panic = "unwind" # FFI entry points catch panics with catch_unwind
