@@ -1,17 +1,26 @@
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 qt_standard_project_setup()
 
-qt_add_executable(plotview WIN32 MACOSX_BUNDLE
-    src/main.cpp
+# Everything but main(), so the app smoke test can link the same code.
+qt_add_library(plotview_app STATIC
+    src/MainWindow.cpp src/MainWindow.h
+    src/PlotCanvas.cpp src/PlotCanvas.h
+    src/CoreJob.cpp src/CoreJob.h
+    src/SendTask.cpp src/SendTask.h
 )
+target_include_directories(plotview_app PUBLIC src)
+target_link_libraries(plotview_app PUBLIC Qt6::Widgets plotview_core)
 
-target_link_libraries(plotview PRIVATE Qt6::Widgets plotview_core)
+qt_add_executable(plotview WIN32 MACOSX_BUNDLE src/main.cpp)
+target_link_libraries(plotview PRIVATE plotview_app)
 
-if(MSVC)
-    target_compile_options(plotview PRIVATE /W4 /permissive- /utf-8)
-else()
-    target_compile_options(plotview PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+foreach(t plotview_app plotview)
+    if(MSVC)
+        target_compile_options(${t} PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(${t} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endforeach()
 
 # Copy the Qt DLLs/plugins next to the exe so it runs straight from the build dir.
 if(WIN32)
@@ -23,3 +32,4 @@ if(WIN32)
         COMMENT "windeployqt: copying Qt runtime next to plotview.exe"
         VERBATIM)
 endif()
+
