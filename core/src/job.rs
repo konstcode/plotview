@@ -4,6 +4,7 @@ use crate::parse::{Command, ParseError, PlotPoint, UNITS_PER_MM, parse_commands}
 
 /// A point in millimetres (plotter coordinates: +y is up).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)] // shared with C as-is, see ffi.rs
 pub struct PointMm {
     pub x: f64,
     pub y: f64,
@@ -28,6 +29,7 @@ pub struct CutPath {
 
 /// A pen-up move. Zero-length moves are not recorded.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)] // shared with C as-is, see ffi.rs
 pub struct Segment {
     pub from: PointMm,
     pub to: PointMm,
@@ -35,6 +37,7 @@ pub struct Segment {
 
 /// Axis-aligned bounding box in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)] // shared with C as-is, see ffi.rs
 pub struct BBox {
     pub min_x: f64,
     pub min_y: f64,

@@ -16,7 +16,7 @@ pub const MAX_CHUNK: usize = 256;
 /// `PD-8388608,-8388608;` (20 bytes).
 pub const MIN_CHUNK: usize = 32;
 /// Sent when a job is cancelled so the knife lifts.
-pub const CANCEL_TAIL: &[u8] = b"PU;";
+pub(crate) const CANCEL_TAIL: &[u8] = b"PU;";
 
 /// Serialize the job to HPGL and split it into chunks of at most `max_chunk`
 /// bytes (clamped to `MIN_CHUNK..=MAX_CHUNK`). Chunks always end on a `;`:
@@ -105,6 +105,7 @@ impl Default for SendOptions {
 
 /// Progress after each chunk. `bytes_total` excludes the `PU;` written on cancel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)] // shared with C as-is, see ffi.rs
 pub struct Progress {
     pub bytes_sent: usize,
     pub bytes_total: usize,

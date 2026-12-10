@@ -1,3 +1,28 @@
+/*
+ * plotview core: C ABI over the Rust HPGL parser and sender.
+ *
+ * Ownership at a glance
+ *   PvJob*     created by pv_job_parse,   freed by pv_job_free.
+ *   PvCancel*  created by pv_cancel_new,  freed by pv_cancel_free
+ *              (only after the send using it has returned).
+ *   Arrays returned by pv_job_cut / pv_job_travels are BORROWED from the job:
+ *              valid until pv_job_free, never freed by the caller.
+ *   PvParseError, err_buf, input bytes, paths: owned by the caller; Rust only
+ *              reads or fills them during the call and keeps no pointer.
+ *
+ * Errors: every function that can fail returns a PvStatus. Parse errors come
+ * back in a caller-owned PvParseError (byte offset, kind, message). I/O errors
+ * come back as text in a caller-provided buffer. Rust panics are caught and
+ * reported as PV_STATUS_PANIC; nothing unwinds into C or C++.
+ *
+ * Progress: pv_job_send_to_file blocks; call it on a worker thread. It calls
+ * PvProgressFn on that same thread. Cancel from any thread with
+ * pv_cancel_request.
+ *
+ * Units: millimetres, +y up (plotter coordinates).
+ */
+
+
 #ifndef PLOTVIEW_CORE_H
 #define PLOTVIEW_CORE_H
 
@@ -7,6 +32,93 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+// Size of `PvParseError::message`, including the terminating NUL.
+#define PV_MESSAGE_LEN 128
+
+// Result of a `pv_` call.
+typedef enum PvStatus {
+  PV_STATUS_OK = 0,
+  // Input is not valid HPGL; details are in the `PvParseError`.
+  PV_STATUS_PARSE_ERROR = 1,
+  // The output file could not be created or written; details are in `err_buf`.
+  PV_STATUS_IO_ERROR = 2,
+  // The send was cancelled. The output ends with `PU;`.
+  PV_STATUS_CANCELLED = 3,
+  // A required pointer argument was null.
+  PV_STATUS_NULL_ARGUMENT = 4,
+  // A bug in the core (a Rust panic was caught). Nothing was returned.
+  PV_STATUS_PANIC = 5,
+} PvStatus;
+
+// Why parsing failed. Mirrors the Rust `ParseErrorKind`.
+typedef enum PvParseErrorKind {
+  // No error (the struct is cleared on success).
+  PV_PARSE_ERROR_KIND_NONE = 0,
+  PV_PARSE_ERROR_KIND_EXPECTED_COMMAND,
+  PV_PARSE_ERROR_KIND_UNKNOWN_COMMAND,
+  PV_PARSE_ERROR_KIND_EXPECTED_NUMBER,
+  PV_PARSE_ERROR_KIND_NOT_AN_INTEGER,
+  PV_PARSE_ERROR_KIND_NUMBER_OUT_OF_RANGE,
+  PV_PARSE_ERROR_KIND_ODD_COORDINATE_COUNT,
+  PV_PARSE_ERROR_KIND_TOO_MANY_PARAMETERS,
+  PV_PARSE_ERROR_KIND_MISSING_TERMINATOR,
+} PvParseErrorKind;
+
+// A cancel flag shared between the thread that sends and the thread that
+// cancels. Create with `pv_cancel_new`, free with `pv_cancel_free` only
+// after the send using it has returned.
+typedef struct PvCancel PvCancel;
+
+// A parsed job. Opaque: create with `pv_job_parse`, free with `pv_job_free`.
+// Immutable once created, so it may be read from several threads at once
+// (e.g. drawn on the UI thread while it is being sent on a worker).
+typedef struct PvJob PvJob;
+
+// Parse error details. Owned by the caller (e.g. a stack variable); Rust
+// only fills it in, so there is nothing to free.
+typedef struct PvParseError {
+  // Byte offset into the input where the error was found.
+  size_t offset;
+  enum PvParseErrorKind kind;
+  // Human-readable reason and offset, UTF-8, NUL-terminated,
+  // e.g. "odd number of coordinates at byte 18".
+  char message[PV_MESSAGE_LEN];
+} PvParseError;
+
+// A point in millimetres (plotter coordinates: +y is up).
+typedef struct PvPointMm {
+  double x;
+  double y;
+} PvPointMm;
+
+// A pen-up move. Zero-length moves are not recorded.
+typedef struct PvSegment {
+  struct PvPointMm from;
+  struct PvPointMm to;
+} PvSegment;
+
+// Axis-aligned bounding box in millimetres.
+typedef struct PvBBox {
+  double min_x;
+  double min_y;
+  double max_x;
+  double max_y;
+} PvBBox;
+
+// Progress after each chunk. `bytes_total` excludes the `PU;` written on cancel.
+typedef struct PvProgress {
+  size_t bytes_sent;
+  size_t bytes_total;
+  size_t chunks_sent;
+  size_t chunks_total;
+} PvProgress;
+
+// Progress callback. Called on the thread running `pv_job_send_to_file`:
+// once before the first chunk and after every chunk. `progress` is only
+// valid during the call. The callback must return quickly and must not
+// throw (C++ exceptions must not cross into Rust).
+typedef void (*PvProgressFn)(void *user, const struct PvProgress *progress);
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -15,6 +127,123 @@ extern "C" {
 //
 // Ownership: the string is static. The caller must NOT free it.
 const char *pv_version(void);
+
+// Parses `len` bytes of HPGL.
+//
+// On `PV_STATUS_OK`, `*out_job` receives a new job that the caller owns and
+// must release with `pv_job_free`. On any other status `*out_job` is set to
+// NULL. On `PV_STATUS_PARSE_ERROR`, `*out_error` (if not NULL) describes the
+// error; on success its kind is `PV_PARSE_ERROR_KIND_NONE`.
+//
+// `data` may be NULL only if `len` is 0. `out_error` may be NULL.
+// The input is not kept: it can be freed as soon as this returns.
+//
+// # Safety
+// `data` must point to `len` readable bytes; `out_job` must be writable;
+// `out_error` must be null or writable.
+enum PvStatus pv_job_parse(const uint8_t *data,
+                           size_t len,
+                           struct PvJob **out_job,
+                           struct PvParseError *out_error);
+
+// Frees a job from `pv_job_parse`. NULL is ignored. Every array borrowed
+// from the job becomes invalid. Must not be called while a send that uses
+// the job is still running.
+//
+// # Safety
+// `job` must be null or a live handle, and is invalid afterwards.
+void pv_job_free(struct PvJob *job);
+
+// Number of cut paths (pen-down polylines). 0 if `job` is NULL.
+//
+// # Safety
+// `job` must be null or a live handle.
+size_t pv_job_cut_count(const struct PvJob *job);
+
+// Total number of pen-down segments over all cut paths. 0 if `job` is NULL.
+//
+// # Safety
+// `job` must be null or a live handle.
+size_t pv_job_cut_segment_count(const struct PvJob *job);
+
+// Points of cut path `index`, in millimetres (+y up).
+//
+// Returns a pointer to `*out_len` points (always at least 2), BORROWED from
+// the job: valid until `pv_job_free`, never freed by the caller. `*out_tool`
+// (if not NULL) receives the `SP` tool number the path was cut with.
+// Returns NULL and sets `*out_len` to 0 if `job` is NULL or `index` is out
+// of range.
+//
+// # Safety
+// `job` must be null or a live handle; `out_len` must be writable;
+// `out_tool` must be null or writable.
+const struct PvPointMm *pv_job_cut(const struct PvJob *job,
+                                   size_t index,
+                                   size_t *out_len,
+                                   uint8_t *out_tool);
+
+// All travel (pen-up) moves, in millimetres.
+//
+// Returns a pointer to `*out_len` segments, BORROWED from the job: valid
+// until `pv_job_free`, never freed by the caller. Returns NULL and sets
+// `*out_len` to 0 if there are none or `job` is NULL.
+//
+// # Safety
+// `job` must be null or a live handle; `out_len` must be writable.
+const struct PvSegment *pv_job_travels(const struct PvJob *job, size_t *out_len);
+
+// Bounding box of the cut paths, in millimetres. Writes `*out` and returns
+// true; returns false (and leaves `*out` untouched) if the job has no cuts
+// or an argument is NULL.
+//
+// # Safety
+// `job` must be null or a live handle; `out` must be null or writable.
+bool pv_job_bbox(const struct PvJob *job, struct PvBBox *out);
+
+// Creates a cancel flag (initially not set). Free with `pv_cancel_free`.
+struct PvCancel *pv_cancel_new(void);
+
+// Sets the flag. Safe to call from any thread, any number of times. A send
+// using it stops after its current chunk and writes `PU;`. NULL is ignored.
+//
+// # Safety
+// `cancel` must be null or a live handle.
+void pv_cancel_request(const struct PvCancel *cancel);
+
+// Frees a cancel flag. NULL is ignored. Must not be called while a send
+// using it is still running.
+//
+// # Safety
+// `cancel` must be null or a live handle, and is invalid afterwards.
+void pv_cancel_free(struct PvCancel *cancel);
+
+// Sends the job to a file standing in for the cutter's serial port.
+//
+// BLOCKS until the job is written, cancelled or fails: run it on a worker
+// thread. The file at `utf8_path` is created or truncated. The HPGL is
+// written in chunks of at most 256 bytes, each ending on a command
+// boundary, with `delay_ms` between chunks.
+//
+// - `cancel` (may be NULL): checked before every chunk; see `pv_cancel_request`.
+// - `on_progress` (may be NULL) is called with `user` on this thread.
+// - `err_buf` (may be NULL): on `PV_STATUS_IO_ERROR`, receives a UTF-8,
+//   NUL-terminated message truncated to `err_len` bytes; set to "" otherwise.
+//
+// Returns `PV_STATUS_OK`, `PV_STATUS_CANCELLED` (the file then ends with
+// `PU;`), `PV_STATUS_IO_ERROR` or `PV_STATUS_NULL_ARGUMENT`.
+//
+// # Safety
+// `job` must be a live handle and `cancel` null or a live handle, both
+// staying alive until this returns. `utf8_path` must be NUL-terminated.
+// `err_buf` must be null or point to `err_len` writable bytes.
+enum PvStatus pv_job_send_to_file(const struct PvJob *job,
+                                  const char *utf8_path,
+                                  uint32_t delay_ms,
+                                  const struct PvCancel *cancel,
+                                  PvProgressFn on_progress,
+                                  void *user,
+                                  char *err_buf,
+                                  size_t err_len);
 
 #ifdef __cplusplus
 }  // extern "C"
