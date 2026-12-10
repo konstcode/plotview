@@ -1,6 +1,17 @@
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 qt_standard_project_setup()
 
+# Qt 6.8's FindWrapOpenGL links "-framework AGL" on macOS, but AGL is gone
+# from current macOS SDKs ("ld: framework 'AGL' not found"). Nothing here
+# uses AGL, so drop it from the imported target.
+if(APPLE AND TARGET WrapOpenGL::WrapOpenGL)
+    get_target_property(_gl_libs WrapOpenGL::WrapOpenGL INTERFACE_LINK_LIBRARIES)
+    if(_gl_libs)
+        list(FILTER _gl_libs EXCLUDE REGEX "AGL")
+        set_target_properties(WrapOpenGL::WrapOpenGL PROPERTIES INTERFACE_LINK_LIBRARIES "${_gl_libs}")
+    endif()
+endif()
+
 # Everything but main(), so the app smoke test can link the same code.
 qt_add_library(plotview_app STATIC
     src/MainWindow.cpp src/MainWindow.h

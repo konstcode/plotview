@@ -204,7 +204,8 @@ void PlotCanvas::renderCache()
         p.drawPolyline(cuts[i]);
         ++drawn;
     }
-    qCDebug(lcCanvas) << "cache rendered:" << drawn << "paths in" << timer.elapsed() << "ms";
+    // printf form: the streaming form trips clang's -Wpedantic on the macro.
+    qCDebug(lcCanvas, "cache rendered: %d paths in %lld ms", drawn, qint64(timer.elapsed()));
 }
 
 void PlotCanvas::paintEvent(QPaintEvent *)
