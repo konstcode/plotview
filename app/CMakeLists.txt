@@ -14,7 +14,21 @@ target_link_libraries(plotview_app PUBLIC Qt6::Widgets plotview_core)
 qt_add_executable(plotview WIN32 MACOSX_BUNDLE src/main.cpp)
 target_link_libraries(plotview PRIVATE plotview_app)
 
-foreach(t plotview_app plotview)
+# Headless check of the real window: opens every sample, renders it to PNG,
+# times big.plt, and sends + cancels through SendTask.
+# The offscreen platform finds no fonts on Windows unless told where they are.
+set(_smoke_fonts "")
+if(WIN32)
+    set(_smoke_fonts "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+endif()
+qt_add_executable(plotview_app_smoke tests/app_smoke.cpp)
+target_link_libraries(plotview_app_smoke PRIVATE plotview_app)
+add_test(NAME app_smoke
+    COMMAND plotview_app_smoke ${PROJECT_SOURCE_DIR}/samples ${CMAKE_CURRENT_BINARY_DIR}/smoke)
+set_tests_properties(app_smoke PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS};${_smoke_fonts}")
+
+foreach(t plotview_app plotview plotview_app_smoke)
     if(MSVC)
         target_compile_options(${t} PRIVATE /W4 /permissive- /utf-8)
     else()
@@ -33,3 +47,8 @@ if(WIN32)
         VERBATIM)
 endif()
 
+# Same check at 150% scaling, so the PNGs show HiDPI rendering.
+add_test(NAME app_smoke_150
+    COMMAND plotview_app_smoke ${PROJECT_SOURCE_DIR}/samples ${CMAKE_CURRENT_BINARY_DIR}/smoke-150)
+set_tests_properties(app_smoke_150 PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5;QT_PLUGIN_PATH=${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS};${_smoke_fonts}")

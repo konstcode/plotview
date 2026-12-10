@@ -19,11 +19,10 @@ FetchContent_MakeAvailable(Corrosion)
 corrosion_import_crate(MANIFEST_PATH core/Cargo.toml CRATE_TYPES staticlib)
 target_include_directories(plotview_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/core/include)
 
-# --- Qt app ---------------------------------------------------------------
-add_subdirectory(app)
 
 # --- Tests ----------------------------------------------------------------
-# `ctest` is the single entry point: it runs the Rust unit tests via cargo.
+# `ctest` is the single entry point: the Rust unit tests via cargo, the C ABI
+# smoke test, and the headless app smoke test (app/tests).
 enable_testing()
 add_test(
     NAME core_cargo_test
@@ -41,3 +40,6 @@ add_test(
     COMMAND plotview_ffi_smoke ${CMAKE_CURRENT_SOURCE_DIR}/samples
             ${CMAKE_CURRENT_BINARY_DIR}/ffi-smoke-out.plt
 )
+
+# --- Qt app ---------------------------------------------------------------
+add_subdirectory(app)
