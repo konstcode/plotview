@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use plotview_core::{Job, ParseErrorKind};
 
 fn sample(name: &str) -> Vec<u8> {
-    let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "samples", name].iter().collect();
+    let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "samples", name]
+        .iter()
+        .collect();
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -35,5 +37,9 @@ fn broken_reports_offset_and_reason() {
 #[test]
 fn big_has_50k_segments() {
     let job = Job::parse(&sample("big.plt")).unwrap();
-    assert!(job.cut_segment_count() >= 50_000, "{}", job.cut_segment_count());
+    assert!(
+        job.cut_segment_count() >= 50_000,
+        "{}",
+        job.cut_segment_count()
+    );
 }

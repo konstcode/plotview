@@ -18,10 +18,16 @@ fn main() -> std::io::Result<()> {
     let mut s = String::from("IN;SP1;\n");
     for row in 0..GRID {
         for col in 0..GRID {
-            let (cx, cy) = (PITCH * (f64::from(col) + 1.0), PITCH * (f64::from(row) + 1.0));
+            let (cx, cy) = (
+                PITCH * (f64::from(col) + 1.0),
+                PITCH * (f64::from(row) + 1.0),
+            );
             let pt = |i: i32| {
                 let a = TAU * f64::from(i) / f64::from(SIDES);
-                ((cx + RADIUS * a.cos()).round() as i32, (cy + RADIUS * a.sin()).round() as i32)
+                (
+                    (cx + RADIUS * a.cos()).round() as i32,
+                    (cy + RADIUS * a.sin()).round() as i32,
+                )
             };
             let (x0, y0) = pt(0);
             write!(s, "PU{x0},{y0};PD").unwrap();
@@ -38,6 +44,11 @@ fn main() -> std::io::Result<()> {
         Some(path) => std::fs::write(&path, &s)?,
         None => std::io::stdout().write_all(s.as_bytes())?,
     }
-    eprintln!("{} circles, {} cut segments, {} bytes", GRID * GRID, GRID * GRID * SIDES, s.len());
+    eprintln!(
+        "{} circles, {} cut segments, {} bytes",
+        GRID * GRID,
+        GRID * GRID * SIDES,
+        s.len()
+    );
     Ok(())
 }
