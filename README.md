@@ -6,9 +6,10 @@ core (`core/`), exposed to C++ through a C ABI (`core/include/plotview_core.h`).
 
 ## Demo
 
-Screen recording (about 2 min): [docs/plotview_present.mp4](docs/plotview_present.mp4).
-It opens `two-shapes.plt`, zooms and pans, opens `big.plt`, starts a send and
-cancels it, then opens `broken.plt`.
+Screen recording (about 2 min): opens `two-shapes.plt`, zooms and pans, opens
+`big.plt`, starts a send and cancels it, then opens `broken.plt`.
+
+https://github.com/user-attachments/assets/c352f4d1-f8f9-4377-8771-48ea91013343
 
 ## Prerequisites
 
