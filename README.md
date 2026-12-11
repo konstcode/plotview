@@ -4,6 +4,12 @@ Small Qt 6 desktop app that opens an HPGL plotter file, draws it with QPainter,
 and "sends" it to a simulated cutter. The parsing and sending live in a Rust
 core (`core/`), exposed to C++ through a C ABI (`core/include/plotview_core.h`).
 
+## Demo
+
+Screen recording (about 2 min): [docs/plotview_present.mp4](docs/plotview_present.mp4).
+It opens `two-shapes.plt`, zooms and pans, opens `big.plt`, starts a send and
+cancels it, then opens `broken.plt`.
+
 ## Prerequisites
 
 | Tool | Windows | macOS |
